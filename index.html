@@ -1,0 +1,970 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gemini Watermark Remover</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg: #08090d;
+  --surface: #0f1117;
+  --surface2: #161922;
+  --surface3: #1c2030;
+  --border: #232840;
+  --border-light: #2d3555;
+  --text: #e2e4ea;
+  --text-dim: #6b7394;
+  --text-muted: #454d6b;
+  --accent: #e85535;
+  --accent-glow: rgba(232, 85, 53, 0.15);
+  --accent-hover: #ff6b47;
+  --success: #34c759;
+  --success-dim: rgba(52, 199, 89, 0.12);
+  --warning: #ffa726;
+  --error: #ef5350;
+  --error-dim: rgba(239, 83, 80, 0.12);
+  --mono: 'JetBrains Mono', monospace;
+  --sans: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  --radius: 10px;
+  --radius-sm: 6px;
+  --shadow: 0 4px 24px rgba(0,0,0,0.4);
+}
+
+html { font-size: 15px; }
+body {
+  font-family: var(--sans);
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+/* Subtle grid background */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(35, 40, 64, 0.3) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(35, 40, 64, 0.3) 1px, transparent 1px);
+  background-size: 60px 60px;
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* Gradient glow at top */
+body::after {
+  content: '';
+  position: fixed;
+  top: -200px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 800px;
+  height: 500px;
+  background: radial-gradient(ellipse, rgba(232, 85, 53, 0.06) 0%, transparent 70%);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.app {
+  position: relative;
+  z-index: 1;
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 40px 24px 60px;
+}
+
+/* ─── Header ─── */
+.header {
+  text-align: center;
+  margin-bottom: 40px;
+}
+
+.header-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 14px;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  margin-bottom: 16px;
+}
+
+.header-badge .dot {
+  width: 6px; height: 6px;
+  border-radius: 50%;
+  background: var(--success);
+  animation: pulse-dot 2s ease-in-out infinite;
+}
+
+@keyframes pulse-dot {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}
+
+.header h1 {
+  font-family: var(--mono);
+  font-size: 2rem;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  margin-bottom: 8px;
+}
+
+.header h1 .star {
+  color: var(--accent);
+  display: inline-block;
+  animation: rotate-star 8s linear infinite;
+}
+
+@keyframes rotate-star {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.header p {
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.15em;
+}
+
+/* ─── Drop Zone ─── */
+.drop-zone {
+  position: relative;
+  border: 2px dashed var(--border);
+  border-radius: var(--radius);
+  padding: 48px 24px;
+  text-align: center;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  background: var(--surface);
+  margin-bottom: 24px;
+}
+
+.drop-zone:hover, .drop-zone.drag-over {
+  border-color: var(--accent);
+  background: var(--accent-glow);
+}
+
+.drop-zone.drag-over {
+  transform: scale(1.01);
+}
+
+.drop-zone-icon {
+  font-size: 2.5rem;
+  margin-bottom: 12px;
+  opacity: 0.6;
+}
+
+.drop-zone h3 {
+  font-family: var(--sans);
+  font-size: 1rem;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.drop-zone p {
+  font-size: 0.8rem;
+  color: var(--text-dim);
+}
+
+.drop-zone input[type="file"] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+/* ─── Controls Bar ─── */
+.controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 20px;
+  flex-wrap: wrap;
+}
+
+.controls-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.file-count {
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  color: var(--text-dim);
+  padding: 6px 14px;
+  background: var(--surface2);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+}
+
+.file-count strong {
+  color: var(--text);
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface2);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  white-space: nowrap;
+}
+
+.btn:hover { border-color: var(--border-light); background: var(--surface3); }
+.btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+.btn-accent {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: white;
+  font-weight: 600;
+  padding: 10px 24px;
+  font-size: 0.8rem;
+}
+
+.btn-accent:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+.btn-accent:disabled { background: var(--surface3); border-color: var(--border); color: var(--text-dim); }
+
+.btn-clear {
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 0.72rem;
+}
+
+.btn-clear:hover { color: var(--error); }
+
+/* Format selector */
+.format-select {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.format-option {
+  padding: 5px 12px;
+  border-radius: 4px;
+  border: none;
+  background: transparent;
+  color: var(--text-dim);
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.format-option.active {
+  background: var(--surface3);
+  color: var(--text);
+  border: 1px solid var(--border-light);
+}
+
+.format-option:hover:not(.active) { color: var(--text); }
+
+/* ─── File List ─── */
+.file-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 20px;
+  max-height: 420px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+.file-list::-webkit-scrollbar { width: 6px; }
+.file-list::-webkit-scrollbar-track { background: transparent; }
+.file-list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+.file-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  transition: all 0.2s ease;
+  animation: file-slide-in 0.3s ease forwards;
+  opacity: 0;
+  transform: translateY(8px);
+}
+
+@keyframes file-slide-in {
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.file-item .thumb {
+  width: 40px; height: 40px;
+  border-radius: 4px;
+  background: var(--surface2);
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.file-item .info {
+  flex: 1;
+  min-width: 0;
+}
+
+.file-item .name {
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.file-item .meta {
+  font-size: 0.7rem;
+  color: var(--text-dim);
+  font-family: var(--mono);
+}
+
+.file-item .status {
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  padding: 3px 10px;
+  border-radius: 12px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.status-pending { background: var(--surface2); color: var(--text-dim); }
+.status-processing { background: rgba(255, 167, 38, 0.12); color: var(--warning); }
+.status-done { background: var(--success-dim); color: var(--success); }
+.status-error { background: var(--error-dim); color: var(--error); }
+
+.file-item .download-btn {
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-dim);
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  flex-shrink: 0;
+}
+
+.file-item .download-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* ─── Progress ─── */
+.progress-section {
+  margin-bottom: 24px;
+  display: none;
+}
+
+.progress-section.active { display: block; }
+
+.progress-bar-bg {
+  height: 4px;
+  background: var(--surface2);
+  border-radius: 2px;
+  overflow: hidden;
+  margin-bottom: 8px;
+}
+
+.progress-bar-fill {
+  height: 100%;
+  background: var(--accent);
+  border-radius: 2px;
+  width: 0%;
+  transition: width 0.3s ease;
+}
+
+.progress-text {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: var(--text-dim);
+  display: flex;
+  justify-content: space-between;
+}
+
+/* ─── Results Bar ─── */
+.results-bar {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 18px;
+  background: var(--success-dim);
+  border: 1px solid rgba(52, 199, 89, 0.2);
+  border-radius: var(--radius);
+  margin-bottom: 20px;
+}
+
+.results-bar.active { display: flex; }
+
+.results-bar .summary {
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  color: var(--success);
+}
+
+/* ─── Footer ─── */
+.footer {
+  text-align: center;
+  margin-top: 48px;
+  padding-top: 24px;
+  border-top: 1px solid var(--border);
+}
+
+.footer p {
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  color: var(--text-muted);
+  line-height: 1.8;
+}
+
+.footer a {
+  color: var(--text-dim);
+  text-decoration: none;
+}
+
+.footer a:hover { color: var(--accent); }
+
+/* ─── Responsive ─── */
+@media (max-width: 640px) {
+  .app { padding: 24px 16px; }
+  .header h1 { font-size: 1.4rem; }
+  .controls { flex-direction: column; align-items: stretch; }
+  .controls-left { justify-content: space-between; }
+  .file-item .thumb { display: none; }
+}
+
+/* ─── Empty state ─── */
+.empty-state {
+  text-align: center;
+  padding: 32px;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+</style>
+</head>
+<body>
+
+<div class="app">
+  <!-- Header -->
+  <header class="header">
+    <div class="header-badge">
+      <span class="dot"></span>
+      <span id="engineStatus">A carregar engine...</span>
+    </div>
+    <h1><span class="star">✦</span> Gemini Watermark Remover</h1>
+    <p>Reverse Alpha Blending · 100% Client-Side</p>
+  </header>
+
+  <!-- Drop Zone -->
+  <div class="drop-zone" id="dropZone">
+    <div class="drop-zone-icon">📷</div>
+    <h3>Arrasta imagens para aqui</h3>
+    <p>ou clica para selecionar ficheiros · PNG, JPG, WebP</p>
+    <input type="file" id="fileInput" accept="image/*" multiple>
+  </div>
+
+  <!-- Controls -->
+  <div class="controls">
+    <div class="controls-left">
+      <span class="file-count"><strong id="fileCountNum">0</strong> ficheiros</span>
+      <div class="format-select">
+        <button class="format-option active" data-format="png">PNG</button>
+        <button class="format-option" data-format="jpg">JPG</button>
+        <button class="format-option" data-format="webp">WebP</button>
+      </div>
+      <button class="btn btn-clear" id="clearBtn" onclick="clearAll()">✕ Limpar</button>
+    </div>
+    <div style="display: flex; gap: 8px;">
+      <button class="btn" id="downloadAllBtn" onclick="downloadAllAsZip()" disabled>⬇ ZIP</button>
+      <button class="btn btn-accent" id="processBtn" onclick="processAll()" disabled>▸ Remover Watermarks</button>
+    </div>
+  </div>
+
+  <!-- Progress -->
+  <div class="progress-section" id="progressSection">
+    <div class="progress-bar-bg">
+      <div class="progress-bar-fill" id="progressFill"></div>
+    </div>
+    <div class="progress-text">
+      <span id="progressLeft">0/0</span>
+      <span id="progressRight">—</span>
+    </div>
+  </div>
+
+  <!-- Results bar -->
+  <div class="results-bar" id="resultsBar">
+    <span class="summary" id="resultsSummary"></span>
+    <button class="btn" onclick="downloadAllAsZip()">⬇ Descarregar tudo (ZIP)</button>
+  </div>
+
+  <!-- File List -->
+  <div class="file-list" id="fileList">
+    <div class="empty-state">Nenhuma imagem adicionada</div>
+  </div>
+
+  <!-- Footer -->
+  <footer class="footer">
+    <p>
+      Algoritmo: original = (watermarked − α × 255) / (1 − α)<br>
+      Todo o processamento acontece no teu browser — nenhuma imagem é enviada para servidores<br>
+      Baseado em <a href="https://github.com/journey-ad/gemini-watermark-remover" target="_blank">journey-ad/gemini-watermark-remover</a>
+    </p>
+  </footer>
+</div>
+
+<!-- JSZip for bulk download -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+
+<script>
+// ═══════════════════════════════════════════════════════════════
+// Engine State
+// ═══════════════════════════════════════════════════════════════
+const LOGO_VALUE = 255;
+const MAX_ALPHA = 0.95;
+let alphaMaps = {};
+let files = []; // { id, file, name, size, thumbUrl, status, resultBlob, resultUrl }
+let selectedFormat = 'png';
+let engineReady = false;
+
+// ═══════════════════════════════════════════════════════════════
+// Alpha Map Loading
+// ═══════════════════════════════════════════════════════════════
+async function loadAlphaMaps() {
+  const urls = {
+    bg_48: 'https://raw.githubusercontent.com/journey-ad/gemini-watermark-remover/main/src/assets/bg_48.png',
+    bg_96: 'https://raw.githubusercontent.com/journey-ad/gemini-watermark-remover/main/src/assets/bg_96.png'
+  };
+
+  for (const [key, url] of Object.entries(urls)) {
+    try {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      await new Promise((resolve, reject) => {
+        img.onload = resolve;
+        img.onerror = reject;
+        img.src = url;
+      });
+
+      const canvas = document.createElement('canvas');
+      canvas.width = img.width;
+      canvas.height = img.height;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0);
+      const data = ctx.getImageData(0, 0, img.width, img.height);
+
+      // Calculate alpha map: max(R,G,B) / 255
+      const alphaMap = new Float32Array(img.width * img.height);
+      for (let i = 0; i < alphaMap.length; i++) {
+        const r = data.data[i * 4];
+        const g = data.data[i * 4 + 1];
+        const b = data.data[i * 4 + 2];
+        alphaMap[i] = Math.max(r, g, b) / 255;
+      }
+
+      alphaMaps[key] = { data: alphaMap, width: img.width, height: img.height };
+    } catch (e) {
+      console.warn(`Failed to load ${key}:`, e);
+      // Generate synthetic fallback
+      const size = key === 'bg_48' ? 48 : 96;
+      alphaMaps[key] = generateSyntheticStar(size);
+    }
+  }
+
+  engineReady = true;
+  document.getElementById('engineStatus').textContent = 'Engine pronto';
+  document.querySelector('.header-badge .dot').style.background = 'var(--success)';
+  document.querySelector('.header-badge .dot').style.animation = 'none';
+}
+
+function generateSyntheticStar(size) {
+  const data = new Float32Array(size * size);
+  const center = size / 2;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const dx = x - center + 0.5;
+      const dy = y - center + 0.5;
+      const angle = Math.atan2(dy, dx);
+      const r = Math.sqrt(dx * dx + dy * dy);
+      const maxR = size / 2;
+      const cos4 = Math.pow(Math.cos(2 * angle), 2);
+      const starR = maxR * (0.25 + 0.75 * cos4);
+      if (r < starR) {
+        const t = r / starR;
+        data[y * size + x] = Math.max(0, (1 - Math.pow(t, 0.8)) * 0.75);
+      }
+    }
+  }
+  return { data, width: size, height: size };
+}
+
+// ═══════════════════════════════════════════════════════════════
+// Watermark Removal
+// ═══════════════════════════════════════════════════════════════
+function detectConfig(width, height) {
+  if (width > 1024 && height > 1024) return { size: 96, margin: 64, asset: 'bg_96' };
+  return { size: 48, margin: 32, asset: 'bg_48' };
+}
+
+function removeWatermark(imageData, width, height) {
+  const config = detectConfig(width, height);
+  const map = alphaMaps[config.asset];
+  if (!map) throw new Error('Alpha map not loaded');
+
+  const wmSize = config.size;
+  const wmMargin = config.margin;
+  const xStart = width - wmMargin - wmSize;
+  const yStart = height - wmMargin - wmSize;
+
+  if (xStart < 0 || yStart < 0) throw new Error('Image too small');
+
+  const pixels = imageData.data;
+
+  for (let dy = 0; dy < wmSize; dy++) {
+    for (let dx = 0; dx < wmSize; dx++) {
+      const alpha = Math.min(map.data[dy * map.width + dx], MAX_ALPHA);
+      if (alpha < 0.001) continue;
+
+      const imgIdx = ((yStart + dy) * width + (xStart + dx)) * 4;
+      const invAlpha = Math.max(1 - alpha, 0.001);
+
+      for (let c = 0; c < 3; c++) {
+        const original = (pixels[imgIdx + c] - alpha * LOGO_VALUE) / invAlpha;
+        pixels[imgIdx + c] = Math.max(0, Math.min(255, Math.round(original)));
+      }
+    }
+  }
+
+  return imageData;
+}
+
+// ═══════════════════════════════════════════════════════════════
+// File Handling
+// ═══════════════════════════════════════════════════════════════
+function handleFiles(fileArray) {
+  for (const file of fileArray) {
+    if (!file.type.startsWith('image/')) continue;
+    const id = Date.now() + '_' + Math.random().toString(36).substr(2, 6);
+    const thumbUrl = URL.createObjectURL(file);
+    files.push({
+      id, file,
+      name: file.name,
+      size: file.size,
+      thumbUrl,
+      status: 'pending',
+      resultBlob: null,
+      resultUrl: null
+    });
+  }
+  renderFileList();
+  updateControls();
+}
+
+function clearAll() {
+  files.forEach(f => {
+    if (f.thumbUrl) URL.revokeObjectURL(f.thumbUrl);
+    if (f.resultUrl) URL.revokeObjectURL(f.resultUrl);
+  });
+  files = [];
+  renderFileList();
+  updateControls();
+  document.getElementById('progressSection').classList.remove('active');
+  document.getElementById('resultsBar').classList.remove('active');
+}
+
+function formatSize(bytes) {
+  if (bytes < 1024) return bytes + ' B';
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(0) + ' KB';
+  return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+}
+
+// ═══════════════════════════════════════════════════════════════
+// Processing
+// ═══════════════════════════════════════════════════════════════
+async function processAll() {
+  if (!engineReady) { alert('Engine ainda a carregar...'); return; }
+  if (files.length === 0) return;
+
+  const processBtn = document.getElementById('processBtn');
+  processBtn.disabled = true;
+  processBtn.textContent = 'A processar...';
+
+  const progressSection = document.getElementById('progressSection');
+  progressSection.classList.add('active');
+  document.getElementById('resultsBar').classList.remove('active');
+
+  const startTime = performance.now();
+  let done = 0;
+  let success = 0;
+
+  for (const entry of files) {
+    entry.status = 'processing';
+    renderFileItem(entry);
+
+    try {
+      const blob = await processImage(entry.file);
+      entry.resultBlob = blob;
+      entry.resultUrl = URL.createObjectURL(blob);
+      entry.status = 'done';
+      success++;
+    } catch (e) {
+      console.error('Error processing', entry.name, e);
+      entry.status = 'error';
+      entry.errorMsg = e.message;
+    }
+
+    done++;
+    const pct = (done / files.length) * 100;
+    const elapsed = ((performance.now() - startTime) / 1000).toFixed(1);
+    const rate = (performance.now() - startTime) / done;
+    const remaining = ((files.length - done) * rate / 1000).toFixed(0);
+
+    document.getElementById('progressFill').style.width = pct + '%';
+    document.getElementById('progressLeft').textContent = `${done}/${files.length}`;
+    document.getElementById('progressRight').textContent = `${elapsed}s · ~${remaining}s restantes`;
+
+    renderFileItem(entry);
+  }
+
+  const elapsed = ((performance.now() - startTime) / 1000).toFixed(1);
+  const failed = files.length - success;
+
+  processBtn.disabled = false;
+  processBtn.textContent = '▸ Remover Watermarks';
+
+  document.getElementById('progressRight').textContent = `${elapsed}s total`;
+
+  if (success > 0) {
+    const resultsBar = document.getElementById('resultsBar');
+    resultsBar.classList.add('active');
+    document.getElementById('resultsSummary').textContent =
+      `✓ ${success} processadas${failed > 0 ? `, ${failed} falhas` : ''} em ${elapsed}s`;
+    document.getElementById('downloadAllBtn').disabled = false;
+  }
+}
+
+function processImage(file) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = img.width;
+        canvas.height = img.height;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0);
+
+        const imageData = ctx.getImageData(0, 0, img.width, img.height);
+        removeWatermark(imageData, img.width, img.height);
+        ctx.putImageData(imageData, 0, 0);
+
+        const mimeType = selectedFormat === 'jpg' ? 'image/jpeg' :
+                         selectedFormat === 'webp' ? 'image/webp' : 'image/png';
+        const quality = selectedFormat === 'png' ? undefined : 0.95;
+
+        canvas.toBlob(blob => {
+          if (blob) resolve(blob);
+          else reject(new Error('Canvas export failed'));
+        }, mimeType, quality);
+      } catch (e) {
+        reject(e);
+      }
+    };
+    img.onerror = () => reject(new Error('Failed to load image'));
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════
+// Downloads
+// ═══════════════════════════════════════════════════════════════
+function downloadSingle(id) {
+  const entry = files.find(f => f.id === id);
+  if (!entry || !entry.resultBlob) return;
+
+  const ext = selectedFormat === 'jpg' ? '.jpg' : selectedFormat === 'webp' ? '.webp' : '.png';
+  const baseName = entry.name.replace(/\.[^.]+$/, '');
+  const a = document.createElement('a');
+  a.href = entry.resultUrl;
+  a.download = baseName + '_clean' + ext;
+  a.click();
+}
+
+async function downloadAllAsZip() {
+  const doneFiles = files.filter(f => f.status === 'done' && f.resultBlob);
+  if (doneFiles.length === 0) return;
+
+  const btn = document.getElementById('downloadAllBtn');
+  btn.disabled = true;
+  btn.textContent = '⏳ A criar ZIP...';
+
+  try {
+    const zip = new JSZip();
+    const ext = selectedFormat === 'jpg' ? '.jpg' : selectedFormat === 'webp' ? '.webp' : '.png';
+
+    for (const entry of doneFiles) {
+      const baseName = entry.name.replace(/\.[^.]+$/, '');
+      zip.file(baseName + '_clean' + ext, entry.resultBlob);
+    }
+
+    const blob = await zip.generateAsync({ type: 'blob' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'gemini_watermarks_removed.zip';
+    a.click();
+    URL.revokeObjectURL(a.href);
+  } catch (e) {
+    console.error('ZIP error:', e);
+    alert('Erro ao criar ZIP: ' + e.message);
+  }
+
+  btn.disabled = false;
+  btn.textContent = '⬇ ZIP';
+}
+
+// ═══════════════════════════════════════════════════════════════
+// UI Rendering
+// ═══════════════════════════════════════════════════════════════
+function renderFileList() {
+  const list = document.getElementById('fileList');
+  if (files.length === 0) {
+    list.innerHTML = '<div class="empty-state">Nenhuma imagem adicionada</div>';
+    return;
+  }
+  list.innerHTML = '';
+  files.forEach((entry, i) => {
+    const el = createFileItemEl(entry, i);
+    list.appendChild(el);
+  });
+}
+
+function renderFileItem(entry) {
+  const el = document.getElementById('item-' + entry.id);
+  if (!el) return;
+
+  const statusEl = el.querySelector('.status');
+  const dlBtn = el.querySelector('.download-btn');
+
+  statusEl.className = 'status';
+  switch (entry.status) {
+    case 'pending':
+      statusEl.classList.add('status-pending');
+      statusEl.textContent = 'Pendente';
+      if (dlBtn) dlBtn.style.display = 'none';
+      break;
+    case 'processing':
+      statusEl.classList.add('status-processing');
+      statusEl.textContent = '⏳ A processar...';
+      if (dlBtn) dlBtn.style.display = 'none';
+      break;
+    case 'done':
+      statusEl.classList.add('status-done');
+      statusEl.textContent = '✓ Concluído';
+      if (dlBtn) dlBtn.style.display = 'inline-block';
+      break;
+    case 'error':
+      statusEl.classList.add('status-error');
+      statusEl.textContent = '✕ ' + (entry.errorMsg || 'Erro');
+      if (dlBtn) dlBtn.style.display = 'none';
+      break;
+  }
+}
+
+function createFileItemEl(entry, index) {
+  const div = document.createElement('div');
+  div.className = 'file-item';
+  div.id = 'item-' + entry.id;
+  div.style.animationDelay = (index * 0.04) + 's';
+
+  const statusClass = entry.status === 'done' ? 'status-done' :
+                      entry.status === 'error' ? 'status-error' :
+                      entry.status === 'processing' ? 'status-processing' : 'status-pending';
+  const statusText = entry.status === 'done' ? '✓ Concluído' :
+                     entry.status === 'error' ? '✕ Erro' :
+                     entry.status === 'processing' ? '⏳ A processar...' : 'Pendente';
+  const showDl = entry.status === 'done' ? 'inline-block' : 'none';
+
+  div.innerHTML = `
+    <img class="thumb" src="${entry.thumbUrl}" alt="">
+    <div class="info">
+      <div class="name">${entry.name}</div>
+      <div class="meta">${formatSize(entry.size)}</div>
+    </div>
+    <span class="status ${statusClass}">${statusText}</span>
+    <button class="download-btn" style="display:${showDl}" onclick="downloadSingle('${entry.id}')">⬇</button>
+  `;
+  return div;
+}
+
+function updateControls() {
+  document.getElementById('fileCountNum').textContent = files.length;
+  document.getElementById('processBtn').disabled = files.length === 0 || !engineReady;
+  const hasDone = files.some(f => f.status === 'done');
+  document.getElementById('downloadAllBtn').disabled = !hasDone;
+}
+
+// ═══════════════════════════════════════════════════════════════
+// Event Listeners
+// ═══════════════════════════════════════════════════════════════
+document.addEventListener('DOMContentLoaded', () => {
+  // Load engine
+  loadAlphaMaps();
+
+  // File input
+  document.getElementById('fileInput').addEventListener('change', e => {
+    handleFiles(Array.from(e.target.files));
+    e.target.value = '';
+  });
+
+  // Drag-and-drop
+  const dz = document.getElementById('dropZone');
+  dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('drag-over'); });
+  dz.addEventListener('dragleave', () => dz.classList.remove('drag-over'));
+  dz.addEventListener('drop', e => {
+    e.preventDefault();
+    dz.classList.remove('drag-over');
+    handleFiles(Array.from(e.dataTransfer.files));
+  });
+
+  // Format selector
+  document.querySelectorAll('.format-option').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.format-option').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      selectedFormat = btn.dataset.format;
+    });
+  });
+});
+</script>
+
+</body>
+</html>
